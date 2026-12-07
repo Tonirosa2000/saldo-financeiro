@@ -1725,13 +1725,19 @@ function jsonOut(obj, cb) {
 
       document.getElementById('apps-script-code').textContent = APPS_SCRIPT_TEMPLATE;
 
-      const DEFAULT_DB_URL = 'https://script.google.com/macros/s/AKfycbyq-JQVYlvWH0-9kjvPFzxPd_zRnGFcfTvLYW_w4vO77nr5m0G7lKcb2G5T1-CFEifL/exec';
+      const DEFAULT_DB_URL = 'https://script.google.com/macros/s/AKfycbyjhAC-MEr-my-Z2x8CAZ6M9AhysKLyi8t8XQKOtvzWoZyob0ngxg6AcRrAFAr0_IvQ/exec';
+      const PREVIOUS_DB_URL = 'https://script.google.com/macros/s/AKfycbyq-JQVYlvWH0-9kjvPFzxPd_zRnGFcfTvLYW_w4vO77nr5m0G7lKcb2G5T1-CFEifL/exec';
 
       function loadDbConfig() {
         try {
           const raw = localStorage.getItem(DB_KEY);
           if (raw === null) return { url: DEFAULT_DB_URL, token: '' };
           const cfg = JSON.parse(raw);
+          if (cfg && cfg.url === PREVIOUS_DB_URL) {
+            const migrated = { url: DEFAULT_DB_URL, token: cfg.token || '' };
+            localStorage.setItem(DB_KEY, JSON.stringify(migrated));
+            return migrated;
+          }
           return cfg && cfg.url ? cfg : null;
         } catch {
           return { url: DEFAULT_DB_URL, token: '' };
