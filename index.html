@@ -733,12 +733,15 @@
     </section>
 
     <section aria-labelledby="ledger-heading">
-      <div class="ledger-head">
+      <div class="ledger-head" style="flex-wrap:wrap">
         <div>
           <h2 id="ledger-heading">Lançamentos</h2>
           <p>Sem categorias. Só o que entra e o que sai.</p>
         </div>
-        <div class="total-check"><span class="check-dot" aria-hidden="true"></span><span id="checked-summary">0 de 0 conferidos</span></div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <div class="total-check"><span class="check-dot" aria-hidden="true"></span><span id="checked-summary">0 de 0 conferidos</span></div>
+          <button type="button" id="repeat-month-btn" class="pill-btn" title="Copiar lançamentos de um mês para outro">↻ Repetir mês</button>
+        </div>
       </div>
 
       <div class="ledgers">
@@ -850,6 +853,53 @@
           <button class="btn btn-secondary" type="button" id="db-sync-now" style="display:none">Sincronizar</button>
           <button class="btn btn-primary" type="submit" id="db-save">Conectar</button>
         </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="repeat-dialog" aria-labelledby="repeat-title" style="width:min(450px,calc(100% - 24px))">
+    <form id="repeat-form" class="dialog-inner" novalidate>
+      <div class="dialog-top">
+        <div>
+          <h2 id="repeat-title">Repetir lançamentos</h2>
+          <p>Copie receitas e despesas de um mês para planejar outro mês rapidamente.</p>
+        </div>
+        <button class="dialog-close" type="button" id="close-repeat-dialog" aria-label="Fechar">×</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="form-field">
+          <label for="repeat-source">Copiar de</label>
+          <input id="repeat-source" type="month" required>
+        </div>
+        <div class="form-field">
+          <label for="repeat-target">Para o mês</label>
+          <input id="repeat-target" type="month" required>
+        </div>
+      </div>
+      <div class="form-field" style="display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--head-row)">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:600">
+          <input type="checkbox" id="repeat-incomes" class="check-box" checked>
+          <span id="repeat-incomes-label">Receitas</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:600">
+          <input type="checkbox" id="repeat-expenses" class="check-box" checked>
+          <span id="repeat-expenses-label">Despesas</span>
+        </label>
+        <hr style="border:0;border-top:1px solid var(--line);margin:2px 0">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:500;color:var(--muted)">
+          <input type="checkbox" id="repeat-uncheck" class="check-box" checked>
+          <span>Desmarcar "Conferido" nos itens copiados</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:500;color:var(--muted)">
+          <input type="checkbox" id="repeat-replace" class="check-box">
+          <span>Substituir lançamentos já existentes no destino</span>
+        </label>
+      </div>
+      <p id="repeat-summary" class="form-help" style="margin-bottom:8px"></p>
+      <p class="form-error" id="repeat-error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" id="cancel-repeat-dialog">Cancelar</button>
+        <button class="btn btn-primary" type="submit" id="confirm-repeat">Repetir lançamentos</button>
       </div>
     </form>
   </dialog>
@@ -1851,6 +1901,121 @@
         refreshDbUi();
         dbDialog.close();
         notify('Desconectado. Usando apenas armazenamento local.');
+      });
+
+      const repeatDialog = document.getElementById('repeat-dialog');
+      const repeatSource = document.getElementById('repeat-source');
+      const repeatTarget = document.getElementById('repeat-target');
+      const repeatIncomes = document.getElementById('repeat-incomes');
+      const repeatExpenses = document.getElementById('repeat-expenses');
+      const repeatUncheck = document.getElementById('repeat-uncheck');
+      const repeatReplace = document.getElementById('repeat-replace');
+      const repeatSummary = document.getElementById('repeat-summary');
+      const repeatError = document.getElementById('repeat-error');
+
+      function updateRepeatPreview() {
+        const srcKey = repeatSource.value;
+        const dstKey = repeatTarget.value;
+        const srcEntries = (srcKey && store[srcKey] && Array.isArray(store[srcKey].entries)) ? store[srcKey].entries : [];
+        const incCount = srcEntries.filter(e => e.type === 'income').length;
+        const expCount = srcEntries.filter(e => e.type === 'expense').length;
+        document.getElementById('repeat-incomes-label').textContent = `Receitas (${incCount})`;
+        document.getElementById('repeat-expenses-label').textContent = `Despesas (${expCount})`;
+
+        const selectedCount = (repeatIncomes.checked ? incCount : 0) + (repeatExpenses.checked ? expCount : 0);
+        if (!srcKey || !dstKey) {
+          repeatSummary.textContent = '';
+          return;
+        }
+        if (srcKey === dstKey) {
+          repeatSummary.textContent = 'Escolha um mês de destino diferente do mês de origem.';
+          return;
+        }
+        if (selectedCount === 0) {
+          repeatSummary.textContent = `Nenhum lançamento encontrado em ${fmtMonth(srcKey)} para copiar.`;
+          return;
+        }
+        repeatSummary.textContent = `Serão copiados ${pluralItems(selectedCount)} de ${fmtMonth(srcKey)} para ${fmtMonth(dstKey)}.`;
+      }
+
+      document.getElementById('repeat-month-btn').addEventListener('click', () => {
+        const currentEntries = (store[selectedMonth] && Array.isArray(store[selectedMonth].entries)) ? store[selectedMonth].entries : [];
+        if (currentEntries.length > 0) {
+          repeatSource.value = selectedMonth;
+          repeatTarget.value = addMonths(selectedMonth, 1);
+        } else {
+          repeatSource.value = addMonths(selectedMonth, -1);
+          repeatTarget.value = selectedMonth;
+        }
+        repeatIncomes.checked = true;
+        repeatExpenses.checked = true;
+        repeatUncheck.checked = true;
+        repeatReplace.checked = false;
+        repeatError.textContent = '';
+        updateRepeatPreview();
+        repeatDialog.showModal();
+      });
+
+      [repeatSource, repeatTarget, repeatIncomes, repeatExpenses].forEach(el =>
+        el.addEventListener('change', () => {
+          repeatError.textContent = '';
+          updateRepeatPreview();
+        })
+      );
+
+      document.getElementById('close-repeat-dialog').addEventListener('click', () => repeatDialog.close());
+      document.getElementById('cancel-repeat-dialog').addEventListener('click', () => repeatDialog.close());
+      repeatDialog.addEventListener('click', e => { if (e.target === repeatDialog) repeatDialog.close(); });
+
+      document.getElementById('repeat-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const srcKey = repeatSource.value;
+        const dstKey = repeatTarget.value;
+        repeatError.textContent = '';
+
+        if (!isValidMonthKey(srcKey) || !isValidMonthKey(dstKey)) {
+          repeatError.textContent = 'Selecione meses válidos de origem e destino.';
+          return;
+        }
+        if (srcKey === dstKey) {
+          repeatError.textContent = 'O mês de destino precisa ser diferente do mês de origem.';
+          return;
+        }
+        if (!repeatIncomes.checked && !repeatExpenses.checked) {
+          repeatError.textContent = 'Marque pelo menos Receitas ou Despesas.';
+          return;
+        }
+
+        const srcEntries = (store[srcKey] && Array.isArray(store[srcKey].entries)) ? store[srcKey].entries : [];
+        const toCopy = srcEntries.filter(item =>
+          (item.type === 'income' && repeatIncomes.checked) ||
+          (item.type === 'expense' && repeatExpenses.checked)
+        );
+        if (!toCopy.length) {
+          repeatError.textContent = `Não há lançamentos em ${fmtMonth(srcKey)} para copiar.`;
+          return;
+        }
+
+        const targetMonth = ensureMonth(dstKey);
+        const cloned = toCopy.map(item => ({
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+          type: item.type,
+          name: item.name,
+          value: Number(item.value || 0),
+          checked: repeatUncheck.checked ? false : Boolean(item.checked)
+        }));
+
+        if (repeatReplace.checked) {
+          targetMonth.entries = cloned;
+        } else {
+          targetMonth.entries.push(...cloned);
+        }
+
+        selectedMonth = dstKey;
+        persist();
+        repeatDialog.close();
+        render();
+        notify(`${pluralItems(cloned.length)} copiados para ${fmtMonth(dstKey)}.`);
       });
 
       refreshDbUi();
