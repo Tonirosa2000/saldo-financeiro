@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Saldo Financeiro — organize receitas, despesas e conferências mês a mês em um orçamento simples.">
   <meta name="theme-color" content="#f4f6f2" id="meta-theme-color">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Saldo Financeiro">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <title>Saldo Financeiro — orçamento mensal</title>
   <style>
     :root,
@@ -703,7 +710,7 @@
   <section id="lock-screen" style="display:none;min-height:100vh;padding:24px;place-items:center">
     <form id="login-form" style="width:min(380px,100%);background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:var(--shadow)" novalidate>
       <div style="text-align:center;margin-bottom:20px">
-        <div class="brand-mark" style="margin:0 auto 12px;width:44px;height:44px;font-size:22px" aria-hidden="true">=</div>
+        <img src="icon-192.png" alt="Logo Saldo Financeiro" width="56" height="56" style="display:block;margin:0 auto 12px;border-radius:14px;border:1px solid var(--line);object-fit:cover">
         <h1 style="margin:0 0 4px;font-size:22px;letter-spacing:-0.6px">Saldo Financeiro<span style="color:var(--green)">.</span></h1>
         <p style="margin:0;font-size:13px;color:var(--muted)">Entre para acessar seu orçamento</p>
       </div>
@@ -722,7 +729,7 @@
   <main class="shell" id="app-shell">
     <header class="topbar">
       <a class="brand" href="#inicio" aria-label="Saldo Financeiro, início">
-        <span class="brand-mark" aria-hidden="true">=</span>
+        <img src="icon-192.png" alt="" width="36" height="36" style="border-radius:10px;border:1px solid var(--line);object-fit:cover" aria-hidden="true">
         <span class="wordmark">Saldo Financeiro<span>.</span></span>
       </a>
       <div class="top-right">
