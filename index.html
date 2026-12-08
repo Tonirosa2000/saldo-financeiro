@@ -867,26 +867,52 @@
     <form id="db-form" class="dialog-inner" novalidate>
       <div class="dialog-top">
         <div>
-          <h2 id="db-title">Banco de Dados (Firebase)</h2>
-          <p>Seus lançamentos ficam salvos na nuvem do Google Firebase e sincronizam entre dispositivos.</p>
+          <h2 id="db-title">Conta &amp; Criptografia</h2>
+          <p>Entre com seu usuário do Firebase para sincronizar seus dados criptografados com AES-256.</p>
         </div>
         <button class="dialog-close" type="button" id="close-db-dialog" aria-label="Fechar">×</button>
       </div>
       <div class="form-field">
-        <label for="db-url">URL do Firebase Realtime Database</label>
-        <input id="db-url" type="url" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" autocomplete="off">
-        <p class="form-help">URL do banco no Firebase Console (termina em .firebaseio.com ou .firebasedatabase.app).</p>
+        <label for="db-email">E-mail</label>
+        <input id="db-email" type="email" placeholder="seu@email.com" autocomplete="username" required>
       </div>
       <div class="form-field">
-        <label for="db-token">Segredo / Auth (opcional)</label>
-        <input id="db-token" type="password" placeholder="Deixe em branco no modo de teste" autocomplete="off">
+        <label for="db-password">Senha</label>
+        <input id="db-password" type="password" placeholder="Sua senha de acesso" autocomplete="current-password" required>
       </div>
+      <div class="form-field" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--head-row)">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:600">
+          <input type="checkbox" id="db-same-pass" class="check-box" checked>
+          <span>Usar a mesma senha para criptografia (AES-256)</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:500;color:var(--muted)">
+          <input type="checkbox" id="db-remember" class="check-box" checked>
+          <span>Manter conectado neste aparelho</span>
+        </label>
+      </div>
+      <div class="form-field" id="db-crypto-wrap" style="display:none">
+        <label for="db-crypto-pass">Senha de criptografia (AES-256)</label>
+        <input id="db-crypto-pass" type="password" placeholder="Senha secreta para embaralhar os dados" autocomplete="off">
+        <p class="form-help">Sem essa senha ninguém lê os dados no Firebase.</p>
+      </div>
+      <details style="margin-bottom:12px;font-size:12px;color:var(--muted)">
+        <summary style="cursor:pointer;font-weight:650;color:var(--ink)">Configuração do projeto Firebase</summary>
+        <div class="form-field" style="margin-top:10px">
+          <label for="db-url">URL do Firebase Realtime Database</label>
+          <input id="db-url" type="url" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" autocomplete="off">
+        </div>
+        <div class="form-field" style="margin-bottom:4px">
+          <label for="db-apikey">Web API Key do Firebase</label>
+          <input id="db-apikey" type="text" placeholder="AIzaSy..." autocomplete="off">
+          <p class="form-help">Em Configurações do projeto (⚙️) → Geral → Chave de API da Web.</p>
+        </div>
+      </details>
       <p class="form-error" id="db-error" aria-live="polite"></p>
       <div class="dialog-actions" style="flex-wrap:wrap;justify-content:space-between">
-        <button class="btn btn-secondary" type="button" id="db-disconnect" style="display:none">Desconectar</button>
+        <button class="btn btn-secondary" type="button" id="db-disconnect" style="display:none">Sair / Bloquear</button>
         <div style="display:flex;gap:8px;margin-left:auto">
           <button class="btn btn-secondary" type="button" id="db-sync-now" style="display:none">Sincronizar</button>
-          <button class="btn btn-primary" type="submit" id="db-save">Conectar</button>
+          <button class="btn btn-primary" type="submit" id="db-save">Entrar e Sincronizar</button>
         </div>
       </div>
     </form>
@@ -1758,17 +1784,25 @@
       } catch {}
       applyTheme(savedTheme);
 
-      const DB_KEY = 'saldo-orcamento-firebase-v1';
+      const DB_KEY = 'saldo-orcamento-auth-v1';
       const DEFAULT_DB_URL = 'https://saldo-financeiro-1d99d-default-rtdb.firebaseio.com';
       const dbDialog = document.getElementById('db-dialog');
       const dbBtn = document.getElementById('db-btn');
       const dbDot = document.getElementById('db-dot');
       const dbLabel = document.getElementById('db-label');
+      const dbEmailInput = document.getElementById('db-email');
+      const dbPasswordInput = document.getElementById('db-password');
+      const dbSamePassInput = document.getElementById('db-same-pass');
+      const dbRememberInput = document.getElementById('db-remember');
+      const dbCryptoWrap = document.getElementById('db-crypto-wrap');
+      const dbCryptoPassInput = document.getElementById('db-crypto-pass');
       const dbUrlInput = document.getElementById('db-url');
-      const dbTokenInput = document.getElementById('db-token');
+      const dbApiKeyInput = document.getElementById('db-apikey');
       const dbError = document.getElementById('db-error');
       const dbDisconnectBtn = document.getElementById('db-disconnect');
       const dbSyncNowBtn = document.getElementById('db-sync-now');
+
+      let sessionCryptoPass = '';
 
       function normalizeFirebaseUrl(raw) {
         let u = String(raw || '').trim().replace(/\/+$/, '');
@@ -1779,10 +1813,66 @@
         return u.replace(/\/orcamento\.json$/i, '').replace(/\.json$/i, '');
       }
 
-      function firebaseEndpoint(cfg) {
-        const base = normalizeFirebaseUrl(cfg.url);
-        const auth = cfg.token ? `?auth=${encodeURIComponent(cfg.token)}` : '';
-        return `${base}/orcamento.json${auth}`;
+      function bytesToB64(bytes) {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin);
+      }
+
+      function b64ToBytes(b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      }
+
+      async function deriveAesKey(passphrase, saltBytes, iterations = 150000) {
+        const enc = new TextEncoder();
+        const keyMaterial = await crypto.subtle.importKey(
+          'raw',
+          enc.encode(passphrase),
+          'PBKDF2',
+          false,
+          ['deriveKey']
+        );
+        return crypto.subtle.deriveKey(
+          { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+          keyMaterial,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        );
+      }
+
+      async function encryptStore(dataObj, passphrase) {
+        const enc = new TextEncoder();
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await deriveAesKey(passphrase, salt, 150000);
+        const plain = enc.encode(JSON.stringify(dataObj));
+        const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain);
+        return {
+          v: 1,
+          alg: 'AES-256-GCM',
+          iter: 150000,
+          salt: bytesToB64(salt),
+          iv: bytesToB64(iv),
+          cipher: bytesToB64(new Uint8Array(cipherBuf))
+        };
+      }
+
+      async function decryptStore(payload, passphrase) {
+        try {
+          const salt = b64ToBytes(payload.salt);
+          const iv = b64ToBytes(payload.iv);
+          const cipher = b64ToBytes(payload.cipher);
+          const key = await deriveAesKey(passphrase, salt, payload.iter || 150000);
+          const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+          const text = new TextDecoder().decode(plainBuf);
+          return JSON.parse(text);
+        } catch {
+          throw new Error('Senha de criptografia incorreta.');
+        }
       }
 
       function normalizeStore(raw) {
@@ -1812,15 +1902,44 @@
       function loadDbConfig() {
         try {
           const raw = localStorage.getItem(DB_KEY);
-          if (raw === null) return { url: DEFAULT_DB_URL, token: '' };
+          if (!raw) return { url: DEFAULT_DB_URL, apiKey: '', email: '', uid: '', idToken: '', refreshToken: '', expiresAt: 0, cryptoPass: '' };
           const cfg = JSON.parse(raw);
-          return cfg && cfg.url ? { url: normalizeFirebaseUrl(cfg.url), token: cfg.token || '' } : null;
+          return cfg ? {
+            url: normalizeFirebaseUrl(cfg.url || DEFAULT_DB_URL),
+            apiKey: cfg.apiKey || '',
+            email: cfg.email || '',
+            uid: cfg.uid || '',
+            idToken: cfg.idToken || '',
+            refreshToken: cfg.refreshToken || '',
+            expiresAt: Number(cfg.expiresAt || 0),
+            cryptoPass: cfg.cryptoPass || ''
+          } : null;
         } catch {
-          return { url: DEFAULT_DB_URL, token: '' };
+          return { url: DEFAULT_DB_URL, apiKey: '', email: '', uid: '', idToken: '', refreshToken: '', expiresAt: 0, cryptoPass: '' };
         }
       }
 
+      function saveDbConfig(cfg, remember) {
+        if (!remember) {
+          try {
+            localStorage.setItem(DB_KEY, JSON.stringify({
+              url: cfg.url,
+              apiKey: cfg.apiKey,
+              email: cfg.email,
+              uid: '',
+              idToken: '',
+              refreshToken: '',
+              expiresAt: 0,
+              cryptoPass: ''
+            }));
+          } catch {}
+          return;
+        }
+        try { localStorage.setItem(DB_KEY, JSON.stringify(cfg)); } catch {}
+      }
+
       let dbConfig = loadDbConfig();
+      if (dbConfig && dbConfig.cryptoPass) sessionCryptoPass = dbConfig.cryptoPass;
       let lastDbError = '';
 
       function setDbStatus(state, text) {
@@ -1828,17 +1947,26 @@
           local: 'var(--muted)',
           ok: 'var(--green)',
           syncing: '#d97706',
+          locked: '#d97706',
           error: 'var(--red)'
         };
         dbDot.style.background = colors[state] || colors.local;
         dbLabel.textContent = text;
       }
 
+      function isUnlocked() {
+        return Boolean(dbConfig && dbConfig.url && dbConfig.apiKey && dbConfig.uid && (dbConfig.idToken || dbConfig.refreshToken) && sessionCryptoPass);
+      }
+
       function refreshDbUi() {
-        if (dbConfig && dbConfig.url) {
-          setDbStatus('ok', 'Banco: Firebase');
+        if (isUnlocked()) {
+          setDbStatus('ok', '🔐 Firebase AES-256');
           dbDisconnectBtn.style.display = '';
           dbSyncNowBtn.style.display = '';
+        } else if (dbConfig && dbConfig.url) {
+          setDbStatus('locked', '🔒 Entrar / Desbloquear');
+          dbDisconnectBtn.style.display = 'none';
+          dbSyncNowBtn.style.display = 'none';
         } else {
           setDbStatus('local', 'Banco: Local');
           dbDisconnectBtn.style.display = 'none';
@@ -1846,53 +1974,114 @@
         }
       }
 
+      function translateAuthError(msg) {
+        const m = String(msg || '');
+        if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/i.test(m)) return 'E-mail ou senha inválidos.';
+        if (/API_KEY_INVALID/i.test(m)) return 'Web API Key do Firebase inválida.';
+        if (/TOO_MANY_ATTEMPTS/i.test(m)) return 'Muitas tentativas. Aguarde alguns minutos.';
+        if (/USER_DISABLED/i.test(m)) return 'Usuário desativado no Firebase.';
+        return m || 'Erro de autenticação no Firebase.';
+      }
+
+      async function signInFirebase(apiKey, email, password) {
+        const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, returnSecureToken: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(translateAuthError(data && data.error && data.error.message));
+        return {
+          uid: data.localId,
+          idToken: data.idToken,
+          refreshToken: data.refreshToken,
+          expiresAt: Date.now() + (Number(data.expiresIn || 3600) - 60) * 1000
+        };
+      }
+
+      async function ensureValidToken(cfg) {
+        if (!cfg || !cfg.apiKey) throw new Error('Web API Key não configurada.');
+        if (cfg.idToken && Date.now() < Number(cfg.expiresAt || 0)) return cfg.idToken;
+        if (!cfg.refreshToken) throw new Error('Sessão expirada. Faça login novamente.');
+        const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(cfg.apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(cfg.refreshToken)}`
+        });
+        const data = await res.json();
+        if (!res.ok || !data.id_token) throw new Error('Sessão expirada. Faça login novamente.');
+        cfg.idToken = data.id_token;
+        cfg.refreshToken = data.refresh_token || cfg.refreshToken;
+        cfg.uid = data.user_id || cfg.uid;
+        cfg.expiresAt = Date.now() + (Number(data.expires_in || 3600) - 60) * 1000;
+        if (dbConfig && dbConfig.refreshToken) saveDbConfig(cfg, true);
+        return cfg.idToken;
+      }
+
+      function firebaseUserEndpoint(cfg, idToken) {
+        const base = normalizeFirebaseUrl(cfg.url);
+        return `${base}/users/${encodeURIComponent(cfg.uid)}/orcamento.json?auth=${encodeURIComponent(idToken)}`;
+      }
+
       function formatFirebaseError(status, bodyText) {
         if (status === 401 || status === 403 || /permission denied/i.test(bodyText)) {
-          return 'Permissão negada no Firebase. Abra Realtime Database → Regras e verifique se ".read" e ".write" estão liberados.';
+          return 'Permissão negada no Firebase. Confira as Regras do Realtime Database para /users/$uid.';
         }
         if (status === 404) {
-          return 'Banco não encontrado nesta URL. Confira o endereço do Realtime Database no Firebase Console.';
+          return 'Banco não encontrado nesta URL. Confira o endereço do Realtime Database.';
         }
         return `Erro ao comunicar com o Firebase (HTTP ${status || 'rede'}).`;
       }
 
-      async function pushToRemote(cfg = dbConfig) {
-        if (!cfg || !cfg.url) return false;
-        setDbStatus('syncing', 'Sincronizando...');
+      async function pushToRemote(cfg = dbConfig, passphrase = sessionCryptoPass) {
+        if (!cfg || !cfg.url || !cfg.apiKey || !cfg.uid || !passphrase) return false;
+        setDbStatus('syncing', 'Criptografando...');
         try {
-          const res = await fetch(firebaseEndpoint(cfg), {
+          const idToken = await ensureValidToken(cfg);
+          const encrypted = await encryptStore(store, passphrase);
+          const res = await fetch(firebaseUserEndpoint(cfg, idToken), {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(store)
+            body: JSON.stringify(encrypted)
           });
           if (!res.ok) {
             const text = await res.text().catch(() => '');
             throw new Error(formatFirebaseError(res.status, text));
           }
           lastDbError = '';
-          setDbStatus('ok', 'Banco: Firebase');
+          setDbStatus('ok', '🔐 Firebase AES-256');
           return true;
         } catch (err) {
           lastDbError = err && err.message && err.message !== 'Failed to fetch'
             ? err.message
-            : 'Falha de conexão com o Firebase. Verifique sua internet e a URL do banco.';
+            : 'Falha de conexão com o Firebase.';
           setDbStatus('error', 'Erro ao sincronizar');
           return false;
         }
       }
 
-      async function pullFromRemote(cfg = dbConfig, pushIfRemoteEmpty = true) {
-        if (!cfg || !cfg.url) return false;
+      async function pullFromRemote(cfg = dbConfig, passphrase = sessionCryptoPass, pushIfRemoteEmpty = true) {
+        if (!cfg || !cfg.url || !cfg.apiKey || !cfg.uid || !passphrase) return false;
         setDbStatus('syncing', 'Sincronizando...');
         try {
-          const res = await fetch(firebaseEndpoint(cfg));
+          const idToken = await ensureValidToken(cfg);
+          const res = await fetch(firebaseUserEndpoint(cfg, idToken));
           if (!res.ok) {
             const text = await res.text().catch(() => '');
             throw new Error(formatFirebaseError(res.status, text));
           }
           const raw = await res.json();
-          const hadInvalidRemoteKeys = raw && typeof raw === 'object' && Object.keys(raw).some(k => !isValidMonthKey(k));
-          const remoteStore = normalizeStore(raw);
+          let remoteStore = {};
+          let needsReEncrypt = false;
+
+          if (raw && typeof raw === 'object' && raw.v === 1 && raw.cipher) {
+            const decrypted = await decryptStore(raw, passphrase);
+            remoteStore = normalizeStore(decrypted);
+          } else if (raw && typeof raw === 'object') {
+            remoteStore = normalizeStore(raw);
+            needsReEncrypt = Object.keys(remoteStore).length > 0;
+          }
+
           const hasRemoteData = Object.keys(remoteStore).some(k => {
             const m = remoteStore[k];
             return m && ((m.entries && m.entries.length > 0) || Number(m.previousBalance || 0) !== 0);
@@ -1901,35 +2090,45 @@
             const m = store[k];
             return m && ((m.entries && m.entries.length > 0) || Number(m.previousBalance || 0) !== 0);
           });
+
           if (hasRemoteData) {
             store = remoteStore;
             persist(true);
             render();
-            if (hadInvalidRemoteKeys) await pushToRemote(cfg);
+            if (needsReEncrypt) await pushToRemote(cfg, passphrase);
           } else if (pushIfRemoteEmpty && hasLocalData) {
-            await pushToRemote(cfg);
+            await pushToRemote(cfg, passphrase);
           }
           lastDbError = '';
-          setDbStatus('ok', 'Banco: Firebase');
+          setDbStatus('ok', '🔐 Firebase AES-256');
           return true;
         } catch (err) {
           lastDbError = err && err.message && err.message !== 'Failed to fetch'
             ? err.message
-            : 'Falha de conexão com o Firebase. Verifique sua internet e a URL do banco.';
+            : 'Falha de conexão com o Firebase.';
           setDbStatus('error', 'Erro ao sincronizar');
           throw new Error(lastDbError);
         }
       }
 
       function scheduleRemoteSync() {
-        if (!dbConfig || !dbConfig.url) return;
+        if (!isUnlocked()) return;
         clearTimeout(syncTimer);
-        syncTimer = setTimeout(() => { pushToRemote(dbConfig); }, 400);
+        syncTimer = setTimeout(() => { pushToRemote(dbConfig, sessionCryptoPass); }, 400);
       }
 
+      dbSamePassInput.addEventListener('change', () => {
+        dbCryptoWrap.style.display = dbSamePassInput.checked ? 'none' : '';
+      });
+
       dbBtn.addEventListener('click', () => {
-        dbUrlInput.value = dbConfig ? dbConfig.url : DEFAULT_DB_URL;
-        dbTokenInput.value = dbConfig ? (dbConfig.token || '') : '';
+        dbUrlInput.value = dbConfig && dbConfig.url ? dbConfig.url : DEFAULT_DB_URL;
+        dbApiKeyInput.value = dbConfig ? (dbConfig.apiKey || '') : '';
+        dbEmailInput.value = dbConfig ? (dbConfig.email || '') : '';
+        dbPasswordInput.value = '';
+        dbCryptoPassInput.value = '';
+        dbSamePassInput.checked = true;
+        dbCryptoWrap.style.display = 'none';
         dbError.textContent = lastDbError;
         refreshDbUi();
         if (lastDbError) setDbStatus('error', 'Erro ao sincronizar');
@@ -1941,43 +2140,80 @@
 
       document.getElementById('db-form').addEventListener('submit', async e => {
         e.preventDefault();
-        const url = normalizeFirebaseUrl(dbUrlInput.value);
-        const token = dbTokenInput.value.trim();
+        const url = normalizeFirebaseUrl(dbUrlInput.value || DEFAULT_DB_URL);
+        const apiKey = dbApiKeyInput.value.trim();
+        const email = dbEmailInput.value.trim();
+        const password = dbPasswordInput.value;
+        const passphrase = dbSamePassInput.checked ? password : dbCryptoPassInput.value;
+        const remember = dbRememberInput.checked;
         dbError.textContent = '';
-        if (!url || !/^https:\/\/.+\.(firebaseio\.com|firebasedatabase\.app)$/i.test(url)) {
-          dbError.textContent = 'Informe uma URL válida do Firebase Realtime Database (.firebaseio.com ou .firebasedatabase.app).';
+
+        if (!apiKey) {
+          dbError.textContent = 'Informe a Web API Key do Firebase (em Configuração do projeto Firebase).';
           return;
         }
-        const nextCfg = { url, token };
+        if (!email || !password) {
+          dbError.textContent = 'Informe seu e-mail e senha.';
+          return;
+        }
+        if (!passphrase) {
+          dbError.textContent = 'Informe a senha de criptografia.';
+          return;
+        }
+
+        const saveBtn = document.getElementById('db-save');
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Entrando...';
         try {
-          await pullFromRemote(nextCfg, true);
+          const auth = await signInFirebase(apiKey, email, password);
+          const nextCfg = {
+            url,
+            apiKey,
+            email,
+            uid: auth.uid,
+            idToken: auth.idToken,
+            refreshToken: auth.refreshToken,
+            expiresAt: auth.expiresAt,
+            cryptoPass: remember ? passphrase : ''
+          };
+          sessionCryptoPass = passphrase;
+          await pullFromRemote(nextCfg, passphrase, true);
           dbConfig = nextCfg;
-          localStorage.setItem(DB_KEY, JSON.stringify(dbConfig));
+          saveDbConfig(dbConfig, remember);
           refreshDbUi();
           dbDialog.close();
-          notify('Firebase conectado como banco de dados!');
+          notify('Conectado com Login + Criptografia AES-256!');
         } catch (err) {
-          dbError.textContent = err && err.message ? err.message : 'Não foi possível conectar ao Firebase.';
+          dbError.textContent = err && err.message ? err.message : 'Não foi possível entrar.';
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Entrar e Sincronizar';
         }
       });
 
       dbSyncNowBtn.addEventListener('click', async () => {
         dbError.textContent = '';
         try {
-          await pullFromRemote(dbConfig, true);
-          notify('Dados sincronizados com o Firebase.');
+          await pullFromRemote(dbConfig, sessionCryptoPass, true);
+          notify('Dados sincronizados e criptografados.');
         } catch (err) {
-          dbError.textContent = err && err.message ? err.message : 'Erro ao sincronizar com o Firebase.';
-          notify('Erro ao sincronizar com o Firebase.');
+          dbError.textContent = err && err.message ? err.message : 'Erro ao sincronizar.';
+          notify('Erro ao sincronizar.');
         }
       });
 
       dbDisconnectBtn.addEventListener('click', () => {
-        dbConfig = null;
-        try { localStorage.setItem(DB_KEY, JSON.stringify({ url: '' })); } catch {}
+        sessionCryptoPass = '';
+        if (dbConfig) {
+          dbConfig.idToken = '';
+          dbConfig.refreshToken = '';
+          dbConfig.uid = '';
+          dbConfig.cryptoPass = '';
+          saveDbConfig(dbConfig, false);
+        }
         refreshDbUi();
         dbDialog.close();
-        notify('Desconectado. Usando apenas armazenamento local.');
+        notify('Sessão bloqueada.');
       });
 
       const repeatDialog = document.getElementById('repeat-dialog');
@@ -2097,8 +2333,8 @@
 
       refreshDbUi();
       render();
-      if (dbConfig && dbConfig.url) {
-        pullFromRemote(dbConfig, false).catch(() => {});
+      if (isUnlocked()) {
+        pullFromRemote(dbConfig, sessionCryptoPass, false).catch(() => {});
       }
     })();
   </script>
