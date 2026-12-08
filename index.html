@@ -1077,7 +1077,9 @@
       function renderList(type, entries) {
         const list = document.getElementById(`${type}-list`);
         list.replaceChildren();
-        const items = entries.filter(e => e.type === type);
+        const items = entries
+          .filter(e => e.type === type)
+          .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' }));
         if (!items.length) list.append(makeEmpty(type));
         else items.forEach(e => list.append(makeEntry(e)));
         const total = items.reduce((sum, e) => sum + Number(e.value || 0), 0);
@@ -1445,7 +1447,11 @@
             { v: saldo, s: saldo < 0 ? 23 : 22 }
           ]);
 
-          entries.forEach(e => allEntries.push({ month: m, ...e }));
+          const sortedEntries = [...entries].sort((a, b) => {
+            if (a.type !== b.type) return a.type === 'income' ? -1 : 1;
+            return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' });
+          });
+          sortedEntries.forEach(e => allEntries.push({ month: m, ...e }));
         });
 
         rows.push([]);
