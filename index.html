@@ -700,7 +700,15 @@
   </style>
 </head>
 <body>
-  <main class="shell">
+  <section id="lock-screen" style="display:none;min-height:100vh;padding:24px;place-items:center">
+    <div style="width:min(400px,100%);background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:var(--shadow);text-align:center">
+      <div class="brand-mark" style="margin:0 auto 14px;width:44px;height:44px;font-size:22px" aria-hidden="true">=</div>
+      <h1 style="margin:0 0 6px;font-size:22px;letter-spacing:-0.6px">Saldo Financeiro<span style="color:var(--green)">.</span></h1>
+      <p style="margin:0 0 20px;font-size:13px;color:var(--muted)">Cofre bloqueado. Entre com seu e-mail e senha para descriptografar seus dados.</p>
+      <button type="button" id="lock-unlock-btn" class="btn btn-primary" style="width:100%">Entrar e Desbloquear</button>
+    </div>
+  </section>
+  <main class="shell" id="app-shell">
     <header class="topbar">
       <a class="brand" href="#inicio" aria-label="Saldo Financeiro, início">
         <span class="brand-mark" aria-hidden="true">=</span>
@@ -886,7 +894,7 @@
           <span>Usar a mesma senha para criptografia (AES-256)</span>
         </label>
         <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-weight:500;color:var(--muted)">
-          <input type="checkbox" id="db-remember" class="check-box" checked>
+          <input type="checkbox" id="db-remember" class="check-box">
           <span>Manter conectado neste aparelho</span>
         </label>
       </div>
@@ -903,7 +911,7 @@
         </div>
         <div class="form-field" style="margin-bottom:4px">
           <label for="db-apikey">Web API Key do Firebase</label>
-          <input id="db-apikey" type="text" placeholder="AIzaSy..." autocomplete="off">
+          <input id="db-apikey" type="password" placeholder="AIzaSy..." autocomplete="off">
           <p class="form-help">Em Configurações do projeto (⚙️) → Geral → Chave de API da Web.</p>
         </div>
       </details>
@@ -1958,7 +1966,15 @@
         return Boolean(dbConfig && dbConfig.url && dbConfig.apiKey && dbConfig.uid && (dbConfig.idToken || dbConfig.refreshToken) && sessionCryptoPass);
       }
 
+      const lockScreen = document.getElementById('lock-screen');
+      const appShell = document.getElementById('app-shell');
+
       function refreshDbUi() {
+        const needsUnlock = Boolean(dbConfig && dbConfig.apiKey && !isUnlocked());
+        if (lockScreen && appShell) {
+          lockScreen.style.display = needsUnlock ? 'grid' : 'none';
+          appShell.style.display = needsUnlock ? 'none' : '';
+        }
         if (isUnlocked()) {
           setDbStatus('ok', '🔐 Firebase AES-256');
           dbDisconnectBtn.style.display = '';
@@ -1973,6 +1989,10 @@
           dbSyncNowBtn.style.display = 'none';
         }
       }
+
+      document.getElementById('lock-unlock-btn').addEventListener('click', () => {
+        dbBtn.click();
+      });
 
       function translateAuthError(msg) {
         const m = String(msg || '');
@@ -2211,9 +2231,12 @@
           dbConfig.cryptoPass = '';
           saveDbConfig(dbConfig, false);
         }
+        store = {};
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        render();
         refreshDbUi();
         dbDialog.close();
-        notify('Sessão bloqueada.');
+        notify('Cofre bloqueado.');
       });
 
       const repeatDialog = document.getElementById('repeat-dialog');
