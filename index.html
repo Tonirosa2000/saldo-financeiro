@@ -349,6 +349,31 @@
       padding: 16px 18px 14px;
       border-bottom: 1px solid var(--line);
     }
+    .filter-bar {
+      display: flex;
+      gap: 6px;
+      padding: 8px 16px;
+      background: var(--head-row);
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto;
+    }
+    .filter-btn {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .filter-btn:hover { color: var(--ink); background: var(--soft); }
+    .filter-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: var(--bg);
+      border-color: var(--ink);
+    }
     .ledger-title {
       display: flex;
       align-items: center;
@@ -753,6 +778,11 @@
             </div>
             <button class="add-btn" type="button" data-add="income"><span class="plus" aria-hidden="true">＋</span> Adicionar</button>
           </header>
+          <div class="filter-bar" role="group" aria-label="Filtrar receitas">
+            <button type="button" class="filter-btn" data-filter-type="income" data-filter-val="all" aria-pressed="true">Todos</button>
+            <button type="button" class="filter-btn" data-filter-type="income" data-filter-val="checked" aria-pressed="false">Conferidos</button>
+            <button type="button" class="filter-btn" data-filter-type="income" data-filter-val="unchecked" aria-pressed="false">Não conferidos</button>
+          </div>
           <div class="list-head" aria-hidden="true"><span>Elemento</span><span>Valor</span><span>Conf.</span><span>Ações</span></div>
           <div id="income-list" role="list" aria-label="Receitas do mês"></div>
           <footer class="ledger-foot"><span id="income-foot-count">0 itens</span><strong id="income-foot-total">R$ 0,00</strong></footer>
@@ -766,6 +796,11 @@
             </div>
             <button class="add-btn" type="button" data-add="expense"><span class="plus" aria-hidden="true">＋</span> Adicionar</button>
           </header>
+          <div class="filter-bar" role="group" aria-label="Filtrar despesas">
+            <button type="button" class="filter-btn" data-filter-type="expense" data-filter-val="all" aria-pressed="true">Todos</button>
+            <button type="button" class="filter-btn" data-filter-type="expense" data-filter-val="checked" aria-pressed="false">Conferidos</button>
+            <button type="button" class="filter-btn" data-filter-type="expense" data-filter-val="unchecked" aria-pressed="false">Não conferidos</button>
+          </div>
           <div class="list-head" aria-hidden="true"><span>Elemento</span><span>Valor</span><span>Conf.</span><span>Ações</span></div>
           <div id="expense-list" role="list" aria-label="Despesas do mês"></div>
           <footer class="ledger-foot"><span id="expense-foot-count">0 itens</span><strong id="expense-foot-total">R$ 0,00</strong></footer>
@@ -1074,20 +1109,56 @@
         return row;
       }
 
+      const filters = { income: 'all', expense: 'all' };
+
+      document.querySelectorAll('[data-filter-type]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const type = btn.dataset.filterType;
+          const val = btn.dataset.filterVal;
+          filters[type] = val;
+          document.querySelectorAll(`[data-filter-type="${type}"]`).forEach(b => {
+            b.setAttribute('aria-pressed', String(b.dataset.filterVal === val));
+          });
+          render();
+        });
+      });
+
       function renderList(type, entries) {
         const list = document.getElementById(`${type}-list`);
         list.replaceChildren();
-        const items = entries
+        const allItems = entries
           .filter(e => e.type === type)
           .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' }));
-        if (!items.length) list.append(makeEmpty(type));
-        else items.forEach(e => list.append(makeEntry(e)));
-        const total = items.reduce((sum, e) => sum + Number(e.value || 0), 0);
+
+        const mode = filters[type] || 'all';
+        const visibleItems = allItems.filter(e => {
+          if (mode === 'checked') return Boolean(e.checked);
+          if (mode === 'unchecked') return !e.checked;
+          return true;
+        });
+
+        if (!visibleItems.length) {
+          const empty = makeEmpty(type);
+          if (allItems.length > 0) {
+            empty.querySelector('strong').textContent = mode === 'checked'
+              ? 'Nenhum lançamento conferido'
+              : 'Nenhum lançamento pendente';
+            empty.querySelector('span').textContent = 'Altere o filtro acima para ver os demais itens.';
+          }
+          list.append(empty);
+        } else {
+          visibleItems.forEach(e => list.append(makeEntry(e)));
+        }
+
+        const total = allItems.reduce((sum, e) => sum + Number(e.value || 0), 0);
+        const visibleTotal = visibleItems.reduce((sum, e) => sum + Number(e.value || 0), 0);
         document.getElementById(`${type}-total`).textContent = brl.format(total);
-        document.getElementById(`${type}-count`).textContent = pluralItems(items.length);
-        document.getElementById(`${type}-foot-count`).textContent = `${items.length} ${items.length === 1 ? 'item' : 'itens'}`;
-        document.getElementById(`${type}-foot-total`).textContent = brl.format(total);
-        return { total, count: items.length };
+        document.getElementById(`${type}-count`).textContent = pluralItems(allItems.length);
+        document.getElementById(`${type}-foot-count`).textContent = mode === 'all'
+          ? `${allItems.length} ${allItems.length === 1 ? 'item' : 'itens'}`
+          : `${visibleItems.length} de ${allItems.length} ${allItems.length === 1 ? 'item' : 'itens'}`;
+        document.getElementById(`${type}-foot-total`).textContent = brl.format(visibleTotal);
+        return { total, count: allItems.length };
       }
 
       function render() {
