@@ -825,24 +825,23 @@
     </div>
   </dialog>
 
-  <dialog id="db-dialog" aria-labelledby="db-title" style="width:min(480px,calc(100% - 24px))">
+  <dialog id="db-dialog" aria-labelledby="db-title" style="width:min(460px,calc(100% - 24px))">
     <form id="db-form" class="dialog-inner" novalidate>
       <div class="dialog-top">
         <div>
-          <h2 id="db-title">Banco de Dados (Google Sheets)</h2>
-          <p>Conecte sua planilha para não perder dados ao atualizar ou trocar de dispositivo.</p>
+          <h2 id="db-title">Banco de Dados (Firebase)</h2>
+          <p>Seus lançamentos ficam salvos na nuvem do Google Firebase e sincronizam entre dispositivos.</p>
         </div>
         <button class="dialog-close" type="button" id="close-db-dialog" aria-label="Fechar">×</button>
       </div>
       <div class="form-field">
-        <label for="db-url">URL do Web App (Google Apps Script)</label>
-        <input id="db-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
-        <p class="form-help">Cole a URL gerada em Implantar → App da Web na sua planilha.</p>
+        <label for="db-url">URL do Firebase Realtime Database</label>
+        <input id="db-url" type="url" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" autocomplete="off">
+        <p class="form-help">URL do banco no Firebase Console (termina em .firebaseio.com ou .firebasedatabase.app).</p>
       </div>
       <div class="form-field">
-        <label for="db-token">Token / Senha de acesso (opcional)</label>
-        <input id="db-token" type="password" placeholder="Ex.: minha-chave-secreta" autocomplete="off">
-        <p class="form-help">Deve ser igual ao SECRET_TOKEN configurado no script da planilha.</p>
+        <label for="db-token">Segredo / Auth (opcional)</label>
+        <input id="db-token" type="password" placeholder="Deixe em branco no modo de teste" autocomplete="off">
       </div>
       <p class="form-error" id="db-error" aria-live="polite"></p>
       <div class="dialog-actions" style="flex-wrap:wrap;justify-content:space-between">
@@ -852,12 +851,6 @@
           <button class="btn btn-primary" type="submit" id="db-save">Conectar</button>
         </div>
       </div>
-      <details style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--muted)">
-        <summary style="cursor:pointer;font-weight:650;color:var(--ink)">Ver código para colar no Google Apps Script</summary>
-        <p style="margin:8px 0">Na sua planilha do Google Sheets, abra <strong>Extensões → Apps Script</strong>, cole o código abaixo e implante como <strong>App da Web</strong>:</p>
-        <pre id="apps-script-code" style="margin:0;padding:10px;border-radius:8px;background:var(--soft);color:var(--ink);font:11px/1.4 ui-monospace,monospace;overflow:auto;max-height:180px;white-space:pre"></pre>
-        <button type="button" id="copy-script-btn" class="pill-btn" style="margin-top:8px">Copiar código do script</button>
-      </details>
     </form>
   </dialog>
 
@@ -1626,7 +1619,8 @@
       } catch {}
       applyTheme(savedTheme);
 
-      const DB_KEY = 'saldo-orcamento-db-v1';
+      const DB_KEY = 'saldo-orcamento-firebase-v1';
+      const DEFAULT_DB_URL = 'https://saldo-financeiro-1d99d-default-rtdb.firebaseio.com';
       const dbDialog = document.getElementById('db-dialog');
       const dbBtn = document.getElementById('db-btn');
       const dbDot = document.getElementById('db-dot');
@@ -1637,114 +1631,57 @@
       const dbDisconnectBtn = document.getElementById('db-disconnect');
       const dbSyncNowBtn = document.getElementById('db-sync-now');
 
-      const APPS_SCRIPT_TEMPLATE = `const SECRET_TOKEN = ''; // Opcional: defina uma senha igual no app
+      function normalizeFirebaseUrl(raw) {
+        let u = String(raw || '').trim().replace(/\/+$/, '');
+        const consoleMatch = u.match(/\/database\/([^/]+)/);
+        if (u.includes('console.firebase.google.com') && consoleMatch) {
+          u = `https://${consoleMatch[1]}.firebaseio.com`;
+        }
+        return u.replace(/\/orcamento\.json$/i, '').replace(/\.json$/i, '');
+      }
 
-function doGet(e) {
-  const token = (e && e.parameter && e.parameter.token) || '';
-  const cb = (e && e.parameter && e.parameter.callback) || '';
-  if (SECRET_TOKEN && token !== SECRET_TOKEN) {
-    return jsonOut({ ok: false, error: 'Token inválido' }, cb);
-  }
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const saldos = getOrCreateSheet(ss, 'Saldos', ['mes', 'saldoAnterior']);
-  const lancs = getOrCreateSheet(ss, 'Lancamentos', ['mes', 'id', 'tipo', 'nome', 'valor', 'conferido']);
-  const store = {};
+      function firebaseEndpoint(cfg) {
+        const base = normalizeFirebaseUrl(cfg.url);
+        const auth = cfg.token ? `?auth=${encodeURIComponent(cfg.token)}` : '';
+        return `${base}/orcamento.json${auth}`;
+      }
 
-  const sRows = saldos.getDataRange().getValues();
-  for (let i = 1; i < sRows.length; i++) {
-    const mes = String(sRows[i][0] || '').trim();
-    if (!mes) continue;
-    store[mes] = { previousBalance: Number(sRows[i][1] || 0), entries: [] };
-  }
-
-  const lRows = lancs.getDataRange().getValues();
-  for (let i = 1; i < lRows.length; i++) {
-    const mes = String(lRows[i][0] || '').trim();
-    if (!mes) continue;
-    if (!store[mes]) store[mes] = { previousBalance: 0, entries: [] };
-    store[mes].entries.push({
-      id: String(lRows[i][1] || Utilities.getUuid()),
-      type: String(lRows[i][2]) === 'expense' ? 'expense' : 'income',
-      name: String(lRows[i][3] || ''),
-      value: Number(lRows[i][4] || 0),
-      checked: lRows[i][5] === true || String(lRows[i][5]).toUpperCase() === 'TRUE' || lRows[i][5] === 'Sim'
-    });
-  }
-  return jsonOut({ ok: true, store }, cb);
-}
-
-function doPost(e) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    if (SECRET_TOKEN && (body.token || '') !== SECRET_TOKEN) {
-      return jsonOut({ ok: false, error: 'Token inválido' });
-    }
-    const store = body.store || {};
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const saldos = getOrCreateSheet(ss, 'Saldos', ['mes', 'saldoAnterior']);
-    const lancs = getOrCreateSheet(ss, 'Lancamentos', ['mes', 'id', 'tipo', 'nome', 'valor', 'conferido']);
-
-    const sData = [['mes', 'saldoAnterior']];
-    const lData = [['mes', 'id', 'tipo', 'nome', 'valor', 'conferido']];
-    Object.keys(store).sort().forEach(mes => {
-      const m = store[mes] || {};
-      sData.push([mes, Number(m.previousBalance || 0)]);
-      (m.entries || []).forEach(item => {
-        lData.push([mes, item.id, item.type, item.name, Number(item.value || 0), Boolean(item.checked)]);
-      });
-    });
-
-    saldos.clearContents();
-    saldos.getRange(1, 1, sData.length, 2).setValues(sData);
-    lancs.clearContents();
-    lancs.getRange(1, 1, lData.length, 6).setValues(lData);
-    return jsonOut({ ok: true });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function getOrCreateSheet(ss, name, headers) {
-  let sh = ss.getSheetByName(name);
-  if (!sh) {
-    sh = ss.insertSheet(name);
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-  return sh;
-}
-
-function jsonOut(obj, cb) {
-  const text = JSON.stringify(obj);
-  if (cb && /^[a-zA-Z0-9_]+$/.test(cb)) {
-    return ContentService.createTextOutput(cb + '(' + text + ')').setMimeType(ContentService.MimeType.JAVASCRIPT);
-  }
-  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
-}`;
-
-      document.getElementById('apps-script-code').textContent = APPS_SCRIPT_TEMPLATE;
-
-      const DEFAULT_DB_URL = 'https://script.google.com/macros/s/AKfycbyjhAC-MEr-my-Z2x8CAZ6M9AhysKLyi8t8XQKOtvzWoZyob0ngxg6AcRrAFAr0_IvQ/exec';
-      const PREVIOUS_DB_URL = 'https://script.google.com/macros/s/AKfycbyq-JQVYlvWH0-9kjvPFzxPd_zRnGFcfTvLYW_w4vO77nr5m0G7lKcb2G5T1-CFEifL/exec';
+      function normalizeStore(raw) {
+        const out = {};
+        if (!raw || typeof raw !== 'object') return out;
+        Object.keys(raw).forEach(k => {
+          const m = raw[k];
+          if (!m || typeof m !== 'object') return;
+          const entries = Array.isArray(m.entries)
+            ? m.entries.filter(Boolean)
+            : (m.entries && typeof m.entries === 'object' ? Object.values(m.entries).filter(Boolean) : []);
+          out[k] = {
+            previousBalance: Number.isFinite(Number(m.previousBalance)) ? Number(m.previousBalance) : 0,
+            entries: entries.map(e => ({
+              id: String(e.id || `${Date.now()}-${Math.random().toString(16).slice(2)}`),
+              type: e.type === 'expense' ? 'expense' : 'income',
+              name: String(e.name || ''),
+              value: Number(e.value || 0),
+              checked: Boolean(e.checked)
+            }))
+          };
+        });
+        return out;
+      }
 
       function loadDbConfig() {
         try {
           const raw = localStorage.getItem(DB_KEY);
           if (raw === null) return { url: DEFAULT_DB_URL, token: '' };
           const cfg = JSON.parse(raw);
-          if (cfg && cfg.url === PREVIOUS_DB_URL) {
-            const migrated = { url: DEFAULT_DB_URL, token: cfg.token || '' };
-            localStorage.setItem(DB_KEY, JSON.stringify(migrated));
-            return migrated;
-          }
-          return cfg && cfg.url ? cfg : null;
+          return cfg && cfg.url ? { url: normalizeFirebaseUrl(cfg.url), token: cfg.token || '' } : null;
         } catch {
           return { url: DEFAULT_DB_URL, token: '' };
         }
       }
 
       let dbConfig = loadDbConfig();
+      let lastDbError = '';
 
       function setDbStatus(state, text) {
         const colors = {
@@ -1759,7 +1696,7 @@ function jsonOut(obj, cb) {
 
       function refreshDbUi() {
         if (dbConfig && dbConfig.url) {
-          setDbStatus('ok', 'Banco: Planilha');
+          setDbStatus('ok', 'Banco: Firebase');
           dbDisconnectBtn.style.display = '';
           dbSyncNowBtn.style.display = '';
         } else {
@@ -1769,82 +1706,36 @@ function jsonOut(obj, cb) {
         }
       }
 
-      let lastDbError = '';
-
-      async function parseRemoteResponse(res) {
-        const text = await res.text();
-        try {
-          const data = JSON.parse(text);
-          if (!data || !data.ok) throw new Error((data && data.error) || 'Resposta inválida do script');
-          return data;
-        } catch (err) {
-          if (text.trim().startsWith('<')) {
-            throw new Error('O Google retornou uma página HTML em vez de JSON. Verifique se a implantação está como "Quem pode acessar: Qualquer pessoa".');
-          }
-          throw err;
+      function formatFirebaseError(status, bodyText) {
+        if (status === 401 || status === 403 || /permission denied/i.test(bodyText)) {
+          return 'Permissão negada no Firebase. Abra Realtime Database → Regras e verifique se ".read" e ".write" estão liberados.';
         }
-      }
-
-      function jsonpFetch(url) {
-        return new Promise((resolve, reject) => {
-          const cbName = `__saldoCb_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-          const script = document.createElement('script');
-          const timer = setTimeout(() => {
-            cleanup();
-            reject(new Error('Tempo esgotado ao ler a planilha.'));
-          }, 12000);
-          function cleanup() {
-            clearTimeout(timer);
-            delete window[cbName];
-            script.remove();
-          }
-          window[cbName] = data => {
-            cleanup();
-            if (!data || !data.ok) reject(new Error((data && data.error) || 'Resposta inválida'));
-            else resolve(data);
-          };
-          script.onerror = () => {
-            cleanup();
-            reject(new Error('Não foi possível acessar o script. Verifique se "Quem pode acessar" está como "Qualquer pessoa".'));
-          };
-          const sep = url.includes('?') ? '&' : '?';
-          script.src = `${url}${sep}callback=${cbName}`;
-          document.head.appendChild(script);
-        });
+        if (status === 404) {
+          return 'Banco não encontrado nesta URL. Confira o endereço do Realtime Database no Firebase Console.';
+        }
+        return `Erro ao comunicar com o Firebase (HTTP ${status || 'rede'}).`;
       }
 
       async function pushToRemote(cfg = dbConfig) {
         if (!cfg || !cfg.url) return false;
         setDbStatus('syncing', 'Sincronizando...');
-        const payload = JSON.stringify({ token: cfg.token || '', store });
         try {
-          const res = await fetch(cfg.url, {
-            method: 'POST',
-            redirect: 'follow',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: payload
+          const res = await fetch(firebaseEndpoint(cfg), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(store)
           });
-          await parseRemoteResponse(res);
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(formatFirebaseError(res.status, text));
+          }
           lastDbError = '';
-          setDbStatus('ok', 'Banco: Planilha');
+          setDbStatus('ok', 'Banco: Firebase');
           return true;
         } catch (err) {
-          if (location.protocol !== 'http:' && location.protocol !== 'https:') {
-            try {
-              await fetch(cfg.url, {
-                method: 'POST',
-                mode: 'no-cors',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: payload
-              });
-              lastDbError = '';
-              setDbStatus('ok', 'Banco: Planilha');
-              return true;
-            } catch {}
-          }
           lastDbError = err && err.message && err.message !== 'Failed to fetch'
             ? err.message
-            : 'Falha de conexão/CORS. Confira se a URL termina em /exec e se "Quem pode acessar" está como "Qualquer pessoa".';
+            : 'Falha de conexão com o Firebase. Verifique sua internet e a URL do banco.';
           setDbStatus('error', 'Erro ao sincronizar');
           return false;
         }
@@ -1853,21 +1744,14 @@ function jsonOut(obj, cb) {
       async function pullFromRemote(cfg = dbConfig, pushIfRemoteEmpty = true) {
         if (!cfg || !cfg.url) return false;
         setDbStatus('syncing', 'Sincronizando...');
-        const sep = cfg.url.includes('?') ? '&' : '?';
-        const url = `${cfg.url}${sep}token=${encodeURIComponent(cfg.token || '')}`;
         try {
-          let data;
-          try {
-            const res = await fetch(url, { redirect: 'follow' });
-            data = await parseRemoteResponse(res);
-          } catch (fetchErr) {
-            if (location.protocol !== 'http:' && location.protocol !== 'https:') {
-              data = await jsonpFetch(url);
-            } else {
-              throw fetchErr;
-            }
+          const res = await fetch(firebaseEndpoint(cfg));
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(formatFirebaseError(res.status, text));
           }
-          const remoteStore = data.store && typeof data.store === 'object' ? data.store : {};
+          const raw = await res.json();
+          const remoteStore = normalizeStore(raw);
           const hasRemoteData = Object.keys(remoteStore).some(k => {
             const m = remoteStore[k];
             return m && ((m.entries && m.entries.length > 0) || Number(m.previousBalance || 0) !== 0);
@@ -1884,12 +1768,12 @@ function jsonOut(obj, cb) {
             await pushToRemote(cfg);
           }
           lastDbError = '';
-          setDbStatus('ok', 'Banco: Planilha');
+          setDbStatus('ok', 'Banco: Firebase');
           return true;
         } catch (err) {
           lastDbError = err && err.message && err.message !== 'Failed to fetch'
             ? err.message
-            : 'Falha de conexão/CORS. Confira se a URL termina em /exec e se "Quem pode acessar" está como "Qualquer pessoa".';
+            : 'Falha de conexão com o Firebase. Verifique sua internet e a URL do banco.';
           setDbStatus('error', 'Erro ao sincronizar');
           throw new Error(lastDbError);
         }
@@ -1898,11 +1782,11 @@ function jsonOut(obj, cb) {
       function scheduleRemoteSync() {
         if (!dbConfig || !dbConfig.url) return;
         clearTimeout(syncTimer);
-        syncTimer = setTimeout(() => { pushToRemote(dbConfig); }, 600);
+        syncTimer = setTimeout(() => { pushToRemote(dbConfig); }, 400);
       }
 
       dbBtn.addEventListener('click', () => {
-        dbUrlInput.value = dbConfig ? dbConfig.url : '';
+        dbUrlInput.value = dbConfig ? dbConfig.url : DEFAULT_DB_URL;
         dbTokenInput.value = dbConfig ? (dbConfig.token || '') : '';
         dbError.textContent = lastDbError;
         refreshDbUi();
@@ -1915,11 +1799,11 @@ function jsonOut(obj, cb) {
 
       document.getElementById('db-form').addEventListener('submit', async e => {
         e.preventDefault();
-        const url = dbUrlInput.value.trim();
+        const url = normalizeFirebaseUrl(dbUrlInput.value);
         const token = dbTokenInput.value.trim();
         dbError.textContent = '';
-        if (!url || !/^https:\/\/script\.google\.com\//i.test(url)) {
-          dbError.textContent = 'Informe uma URL válida do Google Apps Script (https://script.google.com/...).';
+        if (!url || !/^https:\/\/.+\.(firebaseio\.com|firebasedatabase\.app)$/i.test(url)) {
+          dbError.textContent = 'Informe uma URL válida do Firebase Realtime Database (.firebaseio.com ou .firebasedatabase.app).';
           return;
         }
         const nextCfg = { url, token };
@@ -1929,9 +1813,9 @@ function jsonOut(obj, cb) {
           localStorage.setItem(DB_KEY, JSON.stringify(dbConfig));
           refreshDbUi();
           dbDialog.close();
-          notify('Planilha conectada como banco de dados.');
+          notify('Firebase conectado como banco de dados!');
         } catch (err) {
-          dbError.textContent = err && err.message ? err.message : 'Não foi possível conectar à planilha.';
+          dbError.textContent = err && err.message ? err.message : 'Não foi possível conectar ao Firebase.';
         }
       });
 
@@ -1939,10 +1823,10 @@ function jsonOut(obj, cb) {
         dbError.textContent = '';
         try {
           await pullFromRemote(dbConfig, true);
-          notify('Dados sincronizados com a planilha.');
+          notify('Dados sincronizados com o Firebase.');
         } catch (err) {
-          dbError.textContent = err && err.message ? err.message : 'Erro ao sincronizar com a planilha.';
-          notify('Erro ao sincronizar com a planilha.');
+          dbError.textContent = err && err.message ? err.message : 'Erro ao sincronizar com o Firebase.';
+          notify('Erro ao sincronizar com o Firebase.');
         }
       });
 
@@ -1952,37 +1836,6 @@ function jsonOut(obj, cb) {
         refreshDbUi();
         dbDialog.close();
         notify('Desconectado. Usando apenas armazenamento local.');
-      });
-
-      document.getElementById('copy-script-btn').addEventListener('click', async () => {
-        const btn = document.getElementById('copy-script-btn');
-        let copied = false;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          try {
-            await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
-            copied = true;
-          } catch {}
-        }
-        if (!copied) {
-          const ta = document.createElement('textarea');
-          ta.value = APPS_SCRIPT_TEMPLATE;
-          ta.setAttribute('readonly', '');
-          ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-          dbDialog.appendChild(ta);
-          ta.focus();
-          ta.select();
-          ta.setSelectionRange(0, ta.value.length);
-          try { copied = document.execCommand('copy'); } catch {}
-          ta.remove();
-        }
-        if (copied) {
-          const old = btn.textContent;
-          btn.textContent = 'Código copiado! ✓';
-          setTimeout(() => { btn.textContent = old; }, 2000);
-          notify('Código copiado!');
-        } else {
-          notify('Selecione e copie o código manualmente.');
-        }
       });
 
       refreshDbUi();
