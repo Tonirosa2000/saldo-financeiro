@@ -717,9 +717,6 @@
       </div>
       <p class="form-error" id="login-error" aria-live="polite"></p>
       <button type="submit" id="login-submit" class="btn btn-primary" style="width:100%">Entrar</button>
-      <div style="margin-top:14px;text-align:center">
-        <button type="button" id="lock-unlock-btn" style="border:0;background:transparent;color:var(--muted);font-size:12px;text-decoration:underline">Configurar Firebase / API Key</button>
-      </div>
     </form>
   </section>
   <main class="shell" id="app-shell">
@@ -2011,10 +2008,6 @@
           dbSyncNowBtn.style.display = 'none';
         }
       }
-
-      document.getElementById('lock-unlock-btn').addEventListener('click', () => {
-        dbBtn.click();
-      });
 
       document.getElementById('login-form').addEventListener('submit', async e => {
         e.preventDefault();
