@@ -701,12 +701,26 @@
 </head>
 <body>
   <section id="lock-screen" style="display:none;min-height:100vh;padding:24px;place-items:center">
-    <div style="width:min(400px,100%);background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:var(--shadow);text-align:center">
-      <div class="brand-mark" style="margin:0 auto 14px;width:44px;height:44px;font-size:22px" aria-hidden="true">=</div>
-      <h1 style="margin:0 0 6px;font-size:22px;letter-spacing:-0.6px">Saldo Financeiro<span style="color:var(--green)">.</span></h1>
-      <p style="margin:0 0 20px;font-size:13px;color:var(--muted)">Cofre bloqueado. Entre com seu e-mail e senha para descriptografar seus dados.</p>
-      <button type="button" id="lock-unlock-btn" class="btn btn-primary" style="width:100%">Entrar e Desbloquear</button>
-    </div>
+    <form id="login-form" style="width:min(380px,100%);background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:var(--shadow)" novalidate>
+      <div style="text-align:center;margin-bottom:20px">
+        <div class="brand-mark" style="margin:0 auto 12px;width:44px;height:44px;font-size:22px" aria-hidden="true">=</div>
+        <h1 style="margin:0 0 4px;font-size:22px;letter-spacing:-0.6px">Saldo Financeiro<span style="color:var(--green)">.</span></h1>
+        <p style="margin:0;font-size:13px;color:var(--muted)">Entre para acessar seu orçamento</p>
+      </div>
+      <div class="form-field">
+        <label for="login-email">E-mail</label>
+        <input id="login-email" type="email" placeholder="seu@email.com" autocomplete="username" required>
+      </div>
+      <div class="form-field">
+        <label for="login-password">Senha</label>
+        <input id="login-password" type="password" placeholder="Sua senha" autocomplete="current-password" required>
+      </div>
+      <p class="form-error" id="login-error" aria-live="polite"></p>
+      <button type="submit" id="login-submit" class="btn btn-primary" style="width:100%">Entrar</button>
+      <div style="margin-top:14px;text-align:center">
+        <button type="button" id="lock-unlock-btn" style="border:0;background:transparent;color:var(--muted);font-size:12px;text-decoration:underline">Configurar Firebase / API Key</button>
+      </div>
+    </form>
   </section>
   <main class="shell" id="app-shell">
     <header class="topbar">
@@ -1969,11 +1983,19 @@
       const lockScreen = document.getElementById('lock-screen');
       const appShell = document.getElementById('app-shell');
 
+      const loginEmailInput = document.getElementById('login-email');
+      const loginPasswordInput = document.getElementById('login-password');
+      const loginError = document.getElementById('login-error');
+      const loginSubmitBtn = document.getElementById('login-submit');
+
       function refreshDbUi() {
         const needsUnlock = Boolean(dbConfig && dbConfig.apiKey && !isUnlocked());
         if (lockScreen && appShell) {
           lockScreen.style.display = needsUnlock ? 'grid' : 'none';
           appShell.style.display = needsUnlock ? 'none' : '';
+          if (needsUnlock && dbConfig && dbConfig.email && !loginEmailInput.value) {
+            loginEmailInput.value = dbConfig.email;
+          }
         }
         if (isUnlocked()) {
           setDbStatus('ok', '🔐 Firebase AES-256');
@@ -1992,6 +2014,48 @@
 
       document.getElementById('lock-unlock-btn').addEventListener('click', () => {
         dbBtn.click();
+      });
+
+      document.getElementById('login-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const email = loginEmailInput.value.trim();
+        const password = loginPasswordInput.value;
+        loginError.textContent = '';
+        if (!email || !password) {
+          loginError.textContent = 'Informe seu e-mail e senha.';
+          return;
+        }
+        if (!dbConfig || !dbConfig.apiKey) {
+          loginError.textContent = 'Configure a Web API Key em "Configurar Firebase / API Key".';
+          return;
+        }
+        loginSubmitBtn.disabled = true;
+        loginSubmitBtn.textContent = 'Entrando...';
+        try {
+          const auth = await signInFirebase(dbConfig.apiKey, email, password);
+          const nextCfg = {
+            url: dbConfig.url || DEFAULT_DB_URL,
+            apiKey: dbConfig.apiKey,
+            email,
+            uid: auth.uid,
+            idToken: auth.idToken,
+            refreshToken: auth.refreshToken,
+            expiresAt: auth.expiresAt,
+            cryptoPass: ''
+          };
+          sessionCryptoPass = password;
+          await pullFromRemote(nextCfg, password, true);
+          dbConfig = nextCfg;
+          saveDbConfig(dbConfig, false);
+          loginPasswordInput.value = '';
+          refreshDbUi();
+          notify('Bem-vindo de volta!');
+        } catch (err) {
+          loginError.textContent = err && err.message ? err.message : 'E-mail ou senha inválidos.';
+        } finally {
+          loginSubmitBtn.disabled = false;
+          loginSubmitBtn.textContent = 'Entrar';
+        }
       });
 
       function translateAuthError(msg) {
@@ -2143,7 +2207,10 @@
 
       dbBtn.addEventListener('click', () => {
         dbUrlInput.value = dbConfig && dbConfig.url ? dbConfig.url : DEFAULT_DB_URL;
-        dbApiKeyInput.value = dbConfig ? (dbConfig.apiKey || '') : '';
+        dbApiKeyInput.value = '';
+        dbApiKeyInput.placeholder = (dbConfig && dbConfig.apiKey)
+          ? '•••••••••••• (chave salva — digite só para alterar)'
+          : 'AIzaSy...';
         dbEmailInput.value = dbConfig ? (dbConfig.email || '') : '';
         dbPasswordInput.value = '';
         dbCryptoPassInput.value = '';
@@ -2161,7 +2228,7 @@
       document.getElementById('db-form').addEventListener('submit', async e => {
         e.preventDefault();
         const url = normalizeFirebaseUrl(dbUrlInput.value || DEFAULT_DB_URL);
-        const apiKey = dbApiKeyInput.value.trim();
+        const apiKey = dbApiKeyInput.value.trim() || (dbConfig && dbConfig.apiKey ? dbConfig.apiKey : '');
         const email = dbEmailInput.value.trim();
         const password = dbPasswordInput.value;
         const passphrase = dbSamePassInput.checked ? password : dbCryptoPassInput.value;
