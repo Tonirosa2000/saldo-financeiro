@@ -882,19 +882,31 @@
       function blankMonth(previous = 0) {
         return { previousBalance: previous, entries: [] };
       }
+      function isValidMonthKey(k) {
+        return /^\d{4}-\d{2}$/.test(String(k || ''));
+      }
       function loadStore() {
         try {
           const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-          return saved && typeof saved === 'object' ? saved : {};
+          if (!saved || typeof saved !== 'object') return {};
+          const clean = {};
+          Object.keys(saved).forEach(k => {
+            if (isValidMonthKey(k)) clean[k] = saved[k];
+          });
+          return clean;
         } catch {
           return {};
         }
       }
-      function persist() {
+      let syncTimer = null;
+      function persist(skipRemote = false) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
         } catch {
           notify('Não foi possível salvar neste navegador.');
+        }
+        if (!skipRemote && typeof scheduleRemoteSync === 'function') {
+          scheduleRemoteSync();
         }
       }
       function addMonths(month, amount) {
@@ -1322,7 +1334,7 @@
 
       function buildXlsxBlob() {
         ensureMonth(selectedMonth);
-        const months = Object.keys(store).sort();
+        const months = Object.keys(store).filter(isValidMonthKey).sort();
         const todayStr = new Intl.DateTimeFormat('pt-BR').format(new Date());
 
         const rows = [];
@@ -1650,6 +1662,7 @@
         const out = {};
         if (!raw || typeof raw !== 'object') return out;
         Object.keys(raw).forEach(k => {
+          if (!isValidMonthKey(k)) return;
           const m = raw[k];
           if (!m || typeof m !== 'object') return;
           const entries = Array.isArray(m.entries)
@@ -1751,6 +1764,7 @@
             throw new Error(formatFirebaseError(res.status, text));
           }
           const raw = await res.json();
+          const hadInvalidRemoteKeys = raw && typeof raw === 'object' && Object.keys(raw).some(k => !isValidMonthKey(k));
           const remoteStore = normalizeStore(raw);
           const hasRemoteData = Object.keys(remoteStore).some(k => {
             const m = remoteStore[k];
@@ -1764,6 +1778,7 @@
             store = remoteStore;
             persist(true);
             render();
+            if (hadInvalidRemoteKeys) await pushToRemote(cfg);
           } else if (pushIfRemoteEmpty && hasLocalData) {
             await pushToRemote(cfg);
           }
