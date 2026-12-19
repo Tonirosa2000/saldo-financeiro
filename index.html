@@ -290,6 +290,58 @@
       font-size: 11px;
     }
     .current .metric-hint { color: var(--current-muted); }
+    .metric-checked {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px dashed var(--line);
+    }
+    .current .metric-checked {
+      border-top-color: rgba(183, 200, 190, 0.28);
+    }
+    html[data-theme="dark"] .current .metric-checked {
+      border-top-color: rgba(17, 23, 21, 0.18);
+    }
+    .metric-checked-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .current .metric-checked-label {
+      color: var(--current-muted);
+    }
+    .metric-checked-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 5px;
+      display: inline-grid;
+      place-items: center;
+      background: var(--green-pale);
+      color: var(--green);
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .current .metric-checked-dot {
+      background: var(--current-badge);
+      color: var(--current-badge-ink);
+    }
+    .metric-checked-value {
+      font: 600 13px ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+      letter-spacing: -0.4px;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .current .metric-checked-value {
+      color: var(--current-ink);
+    }
     .balance-adjust {
       display: flex;
       align-items: center;
@@ -698,6 +750,7 @@
       .month-control input { flex: 1; width: auto; }
       .summary { grid-template-columns: 1fr 1fr; gap: 9px; }
       .metric { padding: 13px; border-radius: 12px; }
+      .metric-checked-value { font-size: 12px; }
       .balance-adjust input { width: 88px; }
       .list-head, .entry { grid-template-columns: minmax(0, 1fr) 88px 52px 54px; padding: 0 12px; gap: 5px; }
       .footer-bar { flex-direction: column; align-items: stretch; text-align: center; }
@@ -769,17 +822,29 @@
       <article class="metric">
         <div class="metric-label"><span class="symbol" aria-hidden="true">＋</span> Total receitas</div>
         <strong class="metric-value metric-income" id="income-total">R$ 0,00</strong>
-        <div class="metric-hint" id="income-count">0 lançamentos</div>
+        <div class="metric-hint" id="income-count">Lançado · 0 lançamentos</div>
+        <div class="metric-checked">
+          <span class="metric-checked-label"><span class="metric-checked-dot" aria-hidden="true">✓</span> Conferido <span id="income-checked-count">(0/0)</span></span>
+          <strong class="metric-checked-value" id="income-checked-total">R$ 0,00</strong>
+        </div>
       </article>
       <article class="metric">
         <div class="metric-label"><span class="symbol" aria-hidden="true">−</span> Total despesas</div>
         <strong class="metric-value metric-expense" id="expense-total">R$ 0,00</strong>
-        <div class="metric-hint" id="expense-count">0 lançamentos</div>
+        <div class="metric-hint" id="expense-count">Lançado · 0 lançamentos</div>
+        <div class="metric-checked">
+          <span class="metric-checked-label"><span class="metric-checked-dot" aria-hidden="true">✓</span> Conferido <span id="expense-checked-count">(0/0)</span></span>
+          <strong class="metric-checked-value" id="expense-checked-total">R$ 0,00</strong>
+        </div>
       </article>
       <article class="metric current">
         <div class="metric-label"><span class="symbol" aria-hidden="true">＝</span> Saldo atual</div>
         <strong class="metric-value" id="current-balance">R$ 0,00</strong>
-        <div class="metric-hint">Saldo anterior + receitas − despesas</div>
+        <div class="metric-hint">Lançado · ant. + rec. − desp.</div>
+        <div class="metric-checked">
+          <span class="metric-checked-label"><span class="metric-checked-dot" aria-hidden="true">✓</span> Conferido</span>
+          <strong class="metric-checked-value" id="current-checked-balance">R$ 0,00</strong>
+        </div>
       </article>
     </section>
 
@@ -1203,14 +1268,18 @@
         }
 
         const total = allItems.reduce((sum, e) => sum + Number(e.value || 0), 0);
+        const checkedItems = allItems.filter(e => Boolean(e.checked));
+        const checkedTotal = checkedItems.reduce((sum, e) => sum + Number(e.value || 0), 0);
         const visibleTotal = visibleItems.reduce((sum, e) => sum + Number(e.value || 0), 0);
         document.getElementById(`${type}-total`).textContent = brl.format(total);
-        document.getElementById(`${type}-count`).textContent = pluralItems(allItems.length);
+        document.getElementById(`${type}-checked-total`).textContent = brl.format(checkedTotal);
+        document.getElementById(`${type}-count`).textContent = `Lançado · ${pluralItems(allItems.length)}`;
+        document.getElementById(`${type}-checked-count`).textContent = `(${checkedItems.length}/${allItems.length})`;
         document.getElementById(`${type}-foot-count`).textContent = mode === 'all'
           ? `${allItems.length} ${allItems.length === 1 ? 'item' : 'itens'}`
           : `${visibleItems.length} de ${allItems.length} ${allItems.length === 1 ? 'item' : 'itens'}`;
         document.getElementById(`${type}-foot-total`).textContent = brl.format(visibleTotal);
-        return { total, count: allItems.length };
+        return { total, checkedTotal, count: allItems.length, checkedCount: checkedItems.length };
       }
 
       function render() {
@@ -1224,6 +1293,7 @@
         document.getElementById('previous-balance').textContent = brl.format(previous);
         document.getElementById('balance-input').value = formatMoneyInput(previous);
         document.getElementById('current-balance').textContent = brl.format(previous + incomes.total - expenses.total);
+        document.getElementById('current-checked-balance').textContent = brl.format(previous + incomes.checkedTotal - expenses.checkedTotal);
         const checked = entries.filter(e => e.checked).length;
         document.getElementById('checked-summary').textContent = `${checked} de ${entries.length} conferidos`;
       }
